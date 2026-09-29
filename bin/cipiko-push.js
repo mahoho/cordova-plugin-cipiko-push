@@ -1,0 +1,177 @@
+#!/usr/bin/env node
+'use strict';
+/*
+ * cipiko-push: release Cordova web bundles to a Cipiko Code Push server.
+ * Zero npm deps: Node crypto + fetch, system `zip` (macOS/Linux).
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+
+const CONFIG = path.join(os.homedir(), '.cipiko-push.json');
+
+const USAGE = `Usage:
+  cipiko-push login <server> <token>
+  cipiko-push keygen [dir]
+  cipiko-push release <app> <platform> [-d Staging] [-t <range>] [--mandatory] [--rollout N]
+                      [--description text] [--private-key path]
+  cipiko-push promote <app> <from> <to> [--rollout N]
+  cipiko-push rollback <app> [-d Production] [--label vN]`;
+
+const ALIASES = { d: 'deployment', t: 'target' };
+const FLAGS = new Set(['mandatory']);
+
+function parseArgs(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--?(.+)$/.exec(argv[i]);
+    if (!m) { out._.push(argv[i]); continue; }
+    const key = ALIASES[m[1]] || m[1];
+    if (FLAGS.has(key)) { out[key] = true; continue; }
+    if (i + 1 >= argv.length) throw new Error(`Missing value for ${argv[i]}`);
+    out[key] = argv[++i];
+  }
+  return out;
+}
+
+/** ECDSA P-256 / SHA-256, DER, base64, over the lowercase hex sha256 of the zip. */
+function sign(sha256Hex, privateKeyPem) {
+  return crypto.sign('sha256', Buffer.from(sha256Hex, 'utf8'), privateKeyPem).toString('base64');
+}
+
+function wwwDir(platform) {
+  const dirs = { ios: 'platforms/ios/www', android: 'platforms/android/app/src/main/assets/www' };
+  if (!dirs[platform]) throw new Error(`Platform must be ios or android, got "${platform}"`);
+  return dirs[platform];
+}
+
+function configVersion(configXml) {
+  const m = /<widget\b[^>]*\bversion="([^"]+)"/.exec(configXml);
+  if (!m) throw new Error('No version on <widget> in config.xml; pass -t');
+  return m[1];
+}
+
+function loadConfig() {
+  let file = {};
+  try { file = JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch (e) { /* not logged in */ }
+  const server = process.env.CIPIKO_PUSH_SERVER || file.server;
+  const token = process.env.CIPIKO_PUSH_TOKEN || file.token;
+  if (!server || !token) throw new Error('Not logged in. Run: cipiko-push login <server> <token>');
+  return { server: server.replace(/\/+$/, ''), token };
+}
+
+async function call(method, urlPath, body) {
+  const { server, token } = loadConfig();
+  const isForm = body instanceof FormData;
+  const res = await fetch(server + urlPath, {
+    method,
+    headers: Object.assign(
+      { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      isForm ? {} : { 'Content-Type': 'application/json' }
+    ),
+    body: isForm ? body : JSON.stringify(body || {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const first = data.errors ? Object.values(data.errors)[0][0] : null;
+    throw new Error(first || data.message || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function login(args) {
+  const [server, token] = args._;
+  if (!server || !token) throw new Error(USAGE);
+  fs.writeFileSync(CONFIG, JSON.stringify({ server: server.replace(/\/+$/, ''), token }, null, 2), { mode: 0o600 });
+  console.log(`Saved to ${CONFIG}`);
+}
+
+function keygen(dir = '.') {
+  fs.mkdirSync(dir, { recursive: true });
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const keyPath = path.join(dir, 'cipiko-push-private.pem');
+  // wx: never overwrite an existing key; losing it means re-keying every installed app.
+  fs.writeFileSync(keyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+  const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+  fs.writeFileSync(path.join(dir, 'cipiko-push-public.b64'), pub + '\n');
+  console.log(`Private key: ${keyPath} (keep it secret, never commit it)`);
+  console.log(`Public key, for the app's form in the UI and CipikoPushPublicKey in config.xml:\n${pub}`);
+}
+
+async function release(args) {
+  const [app, platform] = args._;
+  if (!app || !platform) throw new Error(USAGE);
+  const www = wwwDir(platform);
+  if (!fs.existsSync('config.xml')) throw new Error('Run this in the Cordova project root (no config.xml here)');
+  const keyPath = args['private-key'] || process.env.CIPIKO_PUSH_PRIVATE_KEY;
+  if (!keyPath) throw new Error('Pass --private-key or set CIPIKO_PUSH_PRIVATE_KEY');
+  const privateKey = fs.readFileSync(keyPath, 'utf8');
+  const target = args.target || configVersion(fs.readFileSync('config.xml', 'utf8'));
+  const deployment = args.deployment || 'Staging';
+
+  execFileSync('cordova', ['prepare', platform], { stdio: 'inherit' });
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cipiko-push-'));
+  const zipPath = path.join(tmp, 'bundle.zip');
+  try {
+    // Zip the contents of www so index.html sits at the root; the server rejects anything else.
+    execFileSync('zip', ['-r', '-X', '-q', zipPath, '.', '-x', '*.DS_Store'], { cwd: www, stdio: 'inherit' });
+    const bytes = fs.readFileSync(zipPath);
+    const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+
+    const form = new FormData();
+    form.append('bundle', new Blob([bytes], { type: 'application/zip' }), 'bundle.zip');
+    form.append('signature', sign(sha256, privateKey));
+    form.append('target_binary_version', target);
+    form.append('is_mandatory', args.mandatory ? '1' : '0');
+    form.append('rollout', String(args.rollout || 100));
+    if (args.description) form.append('description', args.description);
+
+    console.log(`Uploading ${(bytes.length / 1048576).toFixed(1)}MB to ${app} ${deployment} (target ${target})...`);
+    const r = await call('POST', `/cli/apps/${encodeURIComponent(app)}/deployments/${encodeURIComponent(deployment)}/releases`, form);
+    console.log(`Released ${r.label} to ${app} ${deployment}.`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+async function promote(args) {
+  const [app, from, to] = args._;
+  if (!app || !from || !to) throw new Error(USAGE);
+  const r = await call('POST', `/cli/apps/${encodeURIComponent(app)}/promote`,
+    { from, to, rollout: args.rollout ? Number(args.rollout) : null });
+  console.log(`Promoted ${from} to ${to} as ${r.label}.`);
+}
+
+async function rollback(args) {
+  const [app] = args._;
+  if (!app) throw new Error(USAGE);
+  const deployment = args.deployment || 'Production';
+  const r = await call('POST',
+    `/cli/apps/${encodeURIComponent(app)}/deployments/${encodeURIComponent(deployment)}/rollback`,
+    { label: args.label || null });
+  console.log(`Rolled back ${app} ${deployment}: ${r.label} serves the earlier bundle.`);
+}
+
+async function main(argv) {
+  const [cmd, ...rest] = argv;
+  const args = parseArgs(rest);
+  switch (cmd) {
+    case 'login': return login(args);
+    case 'keygen': return keygen(args._[0]);
+    case 'release': return release(args);
+    case 'promote': return promote(args);
+    case 'rollback': return rollback(args);
+    default:
+      console.log(USAGE);
+      process.exitCode = cmd ? 1 : 0;
+  }
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exit(1); });
+}
+
+module.exports = { parseArgs, sign, wwwDir, configVersion };

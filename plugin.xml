@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<plugin id="cordova-plugin-cipiko-push" version="0.1.0"
+        xmlns="http://apache.org/cordova/ns/plugins/1.0"
+        xmlns:android="http://schemas.android.com/apk/res/android">
+  <name>Cipiko Push</name>
+  <description>Self-hosted CodePush replacement: signed over-the-air web bundle updates.</description>
+  <license>UNLICENSED</license>
+
+  <engines>
+    <engine name="cordova-android" version=">=11.0.0" />
+    <engine name="cordova-ios" version=">=7.0.0" />
+  </engines>
+
+  <!-- Same globals as cordova-plugin-code-push, so apps switch without JS changes. -->
+  <js-module src="www/codePush.js" name="codePush">
+    <clobbers target="codePush" />
+  </js-module>
+  <js-module src="www/InstallMode.js" name="InstallMode">
+    <clobbers target="InstallMode" />
+  </js-module>
+  <js-module src="www/SyncStatus.js" name="SyncStatus">
+    <clobbers target="SyncStatus" />
+  </js-module>
+
+  <!-- onload: the launch bookkeeping and the path handler must be in place before the first page request. -->
+  <platform name="android">
+    <config-file target="res/xml/config.xml" parent="/*">
+      <feature name="CipikoPush">
+        <param name="android-package" value="tech.cipiko.push.CipikoPushPlugin" />
+        <param name="onload" value="true" />
+      </feature>
+    </config-file>
+    <source-file src="src/android/CipikoPushPlugin.java" target-dir="src/tech/cipiko/push" />
+    <framework src="src/android/cipiko-push.gradle" custom="true" type="gradleReference" />
+  </platform>
+
+  <platform name="ios">
+    <config-file target="config.xml" parent="/*">
+      <feature name="CipikoPush">
+        <param name="ios-package" value="CipikoPushPlugin" />
+        <param name="onload" value="true" />
+      </feature>
+    </config-file>
+    <source-file src="src/ios/CipikoPushPlugin.swift" />
+    <podspec>
+      <config><source url="https://cdn.cocoapods.org/" /></config>
+      <pods use-frameworks="true">
+        <pod name="SSZipArchive" spec="~> 2.4" />
+      </pods>
+    </podspec>
+  </platform>
+</plugin>
