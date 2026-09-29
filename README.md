@@ -67,23 +67,23 @@ codePush.sync(function (status) {
 
 The CLI ships inside this plugin, so run it from a Cordova project that has the plugin installed. `--no-install` stops npx from ever downloading a package of the same name from the public npm registry, which would receive your token and key path.
 
-1. Generate a signing key. The private key signs every release; keep it out of git and give it to CI as a secret file.
-
-   ```bash
-   npx --no-install cipiko-push keygen ~/.cipiko-push-keys
-   ```
-
-   It prints the public key and also writes it to `cipiko-push-public.b64`.
-
-2. In the Code Push UI, create one app per platform (for example `Poezd-iOS` and `Poezd-Android`) and paste the public key. Each app gets Staging and Production deployment keys; put them in `config.xml`.
-
-3. In the UI, open CLI token, generate a token, and run the login command it shows:
+1. Once per machine: in the Code Push UI, open CLI token, generate a token, and run the login command it shows:
 
    ```bash
    npx --no-install cipiko-push login https://chipiko.tech/codepush <token>
    ```
 
-   In CI, set `CIPIKO_PUSH_SERVER`, `CIPIKO_PUSH_TOKEN` and `CIPIKO_PUSH_PRIVATE_KEY` (the path to the private key) instead.
+2. Once per app: create the project, its platform apps and the signing key in one step:
+
+   ```bash
+   npx --no-install cipiko-push setup Poezd --platforms ios,android --tags client:poezd
+   ```
+
+   This creates project `Poezd` with apps `Poezd-iOS` and `Poezd-Android` (each with Staging and Production), and a signing key in `~/.cipiko-push-keys/poezd/`. It prints JSON with the public key and every deployment key, and saves the same JSON there as `deployment-keys.json`. Put the public key and the Production keys in `config.xml`. Re-running it is safe: existing apps are reused and a missing platform is added. Use `--platforms ios` or `--platforms android` for a single-platform app.
+
+   The private key signs every release: keep it out of git, back it up, and give it to CI as a secret file.
+
+In CI, set `CIPIKO_PUSH_SERVER`, `CIPIKO_PUSH_TOKEN` and `CIPIKO_PUSH_PRIVATE_KEY` (the path to the private key) instead of logging in.
 
 ## Releasing
 

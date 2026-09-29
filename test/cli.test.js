@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
-const { parseArgs, sign, wwwDir, configVersion } = require('../bin/cipiko-push.js');
+const { parseArgs, sign, wwwDir, configVersion, slug, publicKeyOf } = require('../bin/cipiko-push.js');
 
 test('signatures verify against the public key the way the server and devices check them', () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -31,4 +31,15 @@ test('reads the widget version, not the xml declaration version', () => {
   const xml = '<?xml version="1.0" encoding="utf-8"?>\n<widget id="tech.x" version="1.4.2" xmlns="http://www.w3.org/ns/widgets">';
   assert.strictEqual(configVersion(xml), '1.4.2');
   assert.throws(() => configVersion('<widget id="x">'), /pass -t/);
+});
+
+test('project names become key folder names', () => {
+  assert.strictEqual(slug('Poezd'), 'poezd');
+  assert.strictEqual(slug('My App.v2'), 'my-app-v2');
+});
+
+test('the public key is derived from the private key in the format the server expects', () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const expected = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+  assert.strictEqual(publicKeyOf(privateKey.export({ type: 'pkcs8', format: 'pem' })), expected);
 });

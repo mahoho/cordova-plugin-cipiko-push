@@ -15,6 +15,7 @@ const CONFIG = path.join(os.homedir(), '.cipiko-push.json');
 const USAGE = `Usage:
   cipiko-push login <server> <token>
   cipiko-push keygen [dir]
+  cipiko-push setup <project> [--platforms ios,android] [--tags a,b] [--keys-dir path]
   cipiko-push release <app> <platform> [-d Staging] [-t <range>] [--mandatory] [--rollout N]
                       [--description text] [--private-key path]
   cipiko-push promote <app> <from> <to> [--rollout N]
@@ -88,16 +89,52 @@ function login(args) {
   console.log(`Saved to ${CONFIG}`);
 }
 
-function keygen(dir = '.') {
-  fs.mkdirSync(dir, { recursive: true });
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+/** Base64 DER SPKI public key (what the server and config.xml take) for a PEM private key. */
+function publicKeyOf(privateKeyPem) {
+  return crypto.createPublicKey(privateKeyPem).export({ type: 'spki', format: 'der' }).toString('base64');
+}
+
+function slug(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function keygen(dir = '.', log = console.log) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const keyPath = path.join(dir, 'cipiko-push-private.pem');
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
   // wx: never overwrite an existing key; losing it means re-keying every installed app.
-  fs.writeFileSync(keyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
-  const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+  fs.writeFileSync(keyPath, pem, { mode: 0o600, flag: 'wx' });
+  const pub = publicKeyOf(pem);
   fs.writeFileSync(path.join(dir, 'cipiko-push-public.b64'), pub + '\n');
-  console.log(`Private key: ${keyPath} (keep it secret, never commit it)`);
-  console.log(`Public key, for the app's form in the UI and CipikoPushPublicKey in config.xml:\n${pub}`);
+  log(`Private key: ${keyPath} (keep it secret, never commit it)`);
+  log(`Public key, for the app's form in the UI and CipikoPushPublicKey in config.xml:\n${pub}`);
+  return pub;
+}
+
+/**
+ * Creates (or reuses) the project and its platform apps on the server, generating the
+ * project's signing key on first run. Prints JSON only, so scripts and agents can read it;
+ * the same JSON is saved as deployment-keys.json next to the key.
+ */
+async function setup(args) {
+  const [project] = args._;
+  if (!project) throw new Error(USAGE);
+  const list = (v) => String(v).split(',').map((s) => s.trim()).filter(Boolean);
+  const platforms = list(args.platforms || 'ios,android').map((p) => p.toLowerCase());
+  const dir = args['keys-dir'] || path.join(os.homedir(), '.cipiko-push-keys', slug(project));
+  const keyPath = path.join(dir, 'cipiko-push-private.pem');
+  if (!fs.existsSync(keyPath)) keygen(dir, console.error);
+  const publicKey = publicKeyOf(fs.readFileSync(keyPath, 'utf8'));
+
+  const r = await call('POST', '/cli/setup', {
+    project, platforms, public_key: publicKey, tags: args.tags ? list(args.tags) : undefined,
+  });
+  const result = {
+    server: loadConfig().server, project: r.project.name, privateKey: keyPath, publicKey, apps: r.apps,
+  };
+  fs.writeFileSync(path.join(dir, 'deployment-keys.json'), JSON.stringify(result, null, 2) + '\n', { mode: 0o600 });
+  console.log(JSON.stringify(result, null, 2));
 }
 
 async function release(args) {
@@ -162,6 +199,7 @@ async function main(argv) {
   switch (cmd) {
     case 'login': return login(args);
     case 'keygen': return keygen(args._[0]);
+    case 'setup': return setup(args);
     case 'release': return release(args);
     case 'promote': return promote(args);
     case 'rollback': return rollback(args);
@@ -175,4 +213,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { parseArgs, sign, wwwDir, configVersion };
+module.exports = { parseArgs, sign, wwwDir, configVersion, slug, publicKeyOf };
