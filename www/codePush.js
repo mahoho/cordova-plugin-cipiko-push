@@ -56,11 +56,14 @@ function clientId() {
   return id;
 }
 
-function http(method, url, body) {
+// Form-encoded bodies and only safelisted headers keep these CORS "simple requests":
+// no preflight, and keepalive lets a report finish even when an install reloads the page.
+function http(method, url, form) {
   return fetch(url, {
     method: method,
-    headers: body ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
-    body: body ? JSON.stringify(body) : undefined
+    headers: { Accept: 'application/json' },
+    body: form ? new URLSearchParams(form) : undefined,
+    keepalive: !!form
   }).then(function (res) {
     if (!res.ok) throw new Error('Code Push server returned HTTP ' + res.status);
     return res.status === 204 ? null : res.json();

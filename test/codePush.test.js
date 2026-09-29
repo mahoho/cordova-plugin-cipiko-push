@@ -46,7 +46,8 @@ function load({ state = {}, update = null, reports = [], fetchFails = false } = 
   global.localStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } };
   global.document = { addEventListener() {} };
   global.fetch = async (url, opts = {}) => {
-    requests.push({ url, method: opts.method, body: opts.body && JSON.parse(opts.body) });
+    requests.push({ url, method: opts.method, keepalive: opts.keepalive, headers: opts.headers || {},
+      body: opts.body && Object.fromEntries(new URLSearchParams(opts.body)) });
     if (fetchFails) return { ok: false, status: 503, json: async () => ({}) };
     if (url.includes('/v1/update-check')) return { ok: true, status: 200, json: async () => ({ update }) };
     return { ok: true, status: 204, json: async () => null };
@@ -155,6 +156,17 @@ test('callback style and promise style both work for getCurrentPackage', async (
   assert.strictEqual(pkg.label, 'v2');
   assert.strictEqual(pkg.isFirstRun, true);
   await new Promise((resolve) => codePush.getCurrentPackage((p) => { assert.strictEqual(p.label, 'v2'); resolve(); }));
+});
+
+test('reports survive the reload that follows an install: keepalive, no CORS preflight', async () => {
+  const { codePush, requests } = load({ update: UPDATE });
+
+  await codePush.sync();
+
+  const report = requests.find((r) => r.url.endsWith('/v1/report'));
+  assert.strictEqual(report.keepalive, true);
+  // A JSON content type would force a preflight, which the reload cancels before the POST goes out.
+  assert.strictEqual(report.headers['Content-Type'], undefined);
 });
 
 test('InstallMode.ON_NEXT_RESUME values match CodePush', () => {
