@@ -1,0 +1,6 @@
+// CordovaLib depends on androidx.webkit as `implementation`, so the app module can't
+// see it. Declare it here so WebViewAssetLoader.PathHandler compiles; Gradle resolves
+// to the newer version CordovaLib ships at runtime.
+dependencies {
+    implementation 'androidx.webkit:webkit:1.6.0'
+}
