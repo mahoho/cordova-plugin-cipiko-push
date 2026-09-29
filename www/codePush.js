@@ -106,7 +106,8 @@ function restartOnResume(minimumBackgroundSeconds) {
 function LocalPackage(data, state) {
   var self = this;
   FIELDS.forEach(function (f) { if (data[f] !== undefined) self[f] = data[f]; });
-  this.isFirstRun = !!(state && state.readyPending && state.active && state.active.packageHash === data.packageHash);
+  // Native records the bundle promoted this launch; CodePush keeps isFirstRun true after notifyApplicationReady.
+  this.isFirstRun = !!(state && state.firstRunHash && state.firstRunHash === data.packageHash);
   this.failedInstall = !!(state && state.failedHashes.indexOf(data.packageHash) !== -1);
 }
 
@@ -173,7 +174,10 @@ function sync(syncCallback, syncOptions, downloadProgress, syncErrback) {
   syncing = true;
   status(SyncStatus.CHECKING_FOR_UPDATE);
 
-  return info()
+  // Like CodePush, reaching sync counts as a successful boot: apps that only call
+  // sync never need notifyApplicationReady, and a bundle that dies earlier still rolls back.
+  return native('notifyApplicationReady')
+    .then(info)
     .then(function (i) { return i.serverUrl ? flushReports(i) : null; })
     .then(function () { return checkForUpdate(o.deploymentKey); })
     .then(function (remote) {

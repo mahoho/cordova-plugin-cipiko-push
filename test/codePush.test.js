@@ -150,7 +150,7 @@ test('a second sync while one runs reports IN_PROGRESS', async () => {
 
 test('callback style and promise style both work for getCurrentPackage', async () => {
   const active = { packageHash: HASH, label: 'v2', deploymentKey: 'KEY' };
-  const { codePush } = load({ state: { active, readyPending: true } });
+  const { codePush } = load({ state: { active, firstRunHash: HASH } });
 
   const pkg = await codePush.getCurrentPackage();
   assert.strictEqual(pkg.label, 'v2');
@@ -167,6 +167,26 @@ test('reports survive the reload that follows an install: keepalive, no CORS pre
   assert.strictEqual(report.keepalive, true);
   // A JSON content type would force a preflight, which the reload cancels before the POST goes out.
   assert.strictEqual(report.headers['Content-Type'], undefined);
+});
+
+test('sync confirms the running bundle first, as CodePush does, so apps that only call sync keep updates', async () => {
+  const { codePush, calls } = load();
+
+  await codePush.sync();
+
+  assert.ok(calls.includes('notifyApplicationReady'));
+  // Before takeReports, so the "installed" report it queues goes out in the same sync.
+  assert.ok(calls.indexOf('notifyApplicationReady') < calls.indexOf('takeReports'));
+});
+
+test('isFirstRun lasts the whole first run, even after the bundle is confirmed', async () => {
+  const active = { packageHash: HASH, label: 'v2', deploymentKey: 'KEY' };
+
+  const first = load({ state: { active, readyPending: false, firstRunHash: HASH } }).codePush;
+  assert.strictEqual((await first.getCurrentPackage()).isFirstRun, true);
+
+  const later = load({ state: { active, readyPending: true, firstRunHash: null } }).codePush;
+  assert.strictEqual((await later.getCurrentPackage()).isFirstRun, false);
 });
 
 test('InstallMode.ON_NEXT_RESUME values match CodePush', () => {

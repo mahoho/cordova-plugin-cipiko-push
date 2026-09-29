@@ -125,6 +125,7 @@ async function release(args) {
     form.append('bundle', new Blob([bytes], { type: 'application/zip' }), 'bundle.zip');
     form.append('signature', sign(sha256, privateKey));
     form.append('target_binary_version', target);
+    form.append('platform', platform); // the server refuses a bundle built for the other platform
     form.append('is_mandatory', args.mandatory ? '1' : '0');
     form.append('rollout', String(args.rollout || 100));
     if (args.description) form.append('description', args.description);

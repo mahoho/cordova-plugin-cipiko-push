@@ -9,6 +9,7 @@ import org.apache.cordova.CallbackContext;
 import org.apache.cordova.ConfigXmlParser;
 import org.apache.cordova.CordovaPlugin;
 import org.apache.cordova.CordovaPluginPathHandler;
+import org.apache.cordova.CordovaWebView;
 import org.apache.cordova.PluginResult;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -22,6 +23,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -56,10 +58,15 @@ public class CipikoPushPlugin extends CordovaPlugin {
 
     private static final Object LOCK = new Object();
 
-    // Launch bookkeeping runs once per process. Cordova re-creates plugins when a page is
-    // loaded with recreatePlugins=true; running it again would roll back the bundle that
-    // was just promoted.
-    private static boolean launched;
+    // Launch bookkeeping runs once per WebView. Cordova re-creates plugins inside the same
+    // WebView when a page loads with recreatePlugins=true, and running it again then would
+    // roll back the bundle that was just promoted. A new Activity (exitApp, Back on older
+    // Android, then relaunch in the same process) brings a new WebView and runs it again.
+    private static WeakReference<CordovaWebView> launchedFor;
+
+    // Bundle promoted during this launch: CodePush's isFirstRun, which stays true after
+    // notifyApplicationReady.
+    private static String firstRunHash;
 
     private File rootDir;
     private File bundlesDir;
@@ -76,8 +83,9 @@ public class CipikoPushPlugin extends CordovaPlugin {
         synchronized (LOCK) {
             try {
                 JSONObject s = loadState();
-                if (!launched) {
-                    launched = true;
+                if (launchedFor == null || launchedFor.get() != webView) {
+                    launchedFor = new WeakReference<>(webView);
+                    firstRunHash = null;
                     if (!binaryId().equals(s.optString("binaryId"))) {
                         // A new binary ships its own www; bundles built for the old one may not fit it.
                         deleteRecursive(bundlesDir);
@@ -144,7 +152,8 @@ public class CipikoPushPlugin extends CordovaPlugin {
                     .put("pending", orNull(s.optJSONObject("pending")))
                     .put("previous", orNull(s.optJSONObject("previous")))
                     .put("readyPending", s.optBoolean("readyPending"))
-                    .put("failedHashes", s.getJSONArray("failedHashes"));
+                    .put("failedHashes", s.getJSONArray("failedHashes"))
+                    .put("firstRunHash", firstRunHash == null ? JSONObject.NULL : firstRunHash);
             cb.success(new JSONObject()
                     .put("appVersion", versionName())
                     .put("serverUrl", preferences.getString("CipikoPushServerUrl", ""))
@@ -295,10 +304,12 @@ public class CipikoPushPlugin extends CordovaPlugin {
     }
 
     private static void promote(JSONObject s) throws JSONException {
+        JSONObject pending = s.optJSONObject("pending");
         s.put("previous", orNull(s.optJSONObject("active")));
-        s.put("active", orNull(s.optJSONObject("pending")));
+        s.put("active", orNull(pending));
         s.put("pending", JSONObject.NULL);
         s.put("readyPending", true);
+        firstRunHash = pending == null ? null : pending.optString("packageHash");
     }
 
     private static void rollback(JSONObject s) throws JSONException {

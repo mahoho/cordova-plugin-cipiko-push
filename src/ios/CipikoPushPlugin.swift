@@ -21,6 +21,9 @@ class CipikoPushPlugin: CDVPlugin {
     private var bundlesDir: URL!
     private var stateFile: URL!
     private var activeDir: URL? // nil = serve the app bundle's www
+    // Bundle promoted during this launch: CodePush's isFirstRun, which stays true after
+    // notifyApplicationReady.
+    private var firstRunHash: String?
 
     private func setting(_ key: String) -> String {
         (commandDelegate.settings[key.lowercased()] as? String) ?? ""
@@ -105,6 +108,7 @@ class CipikoPushPlugin: CDVPlugin {
                     "previous": s["previous"] ?? NSNull(),
                     "readyPending": s["readyPending"] ?? false,
                     "failedHashes": s["failedHashes"] ?? [String](),
+                    "firstRunHash": self.firstRunHash ?? NSNull(),
                 ],
             ])
         })
@@ -251,6 +255,7 @@ class CipikoPushPlugin: CDVPlugin {
     }
 
     private func promote(_ s: inout [String: Any]) {
+        firstRunHash = (s["pending"] as? [String: Any]).flatMap(Self.hash)
         s["previous"] = s["active"] ?? NSNull()
         s["active"] = s["pending"] ?? NSNull()
         s["pending"] = NSNull()
