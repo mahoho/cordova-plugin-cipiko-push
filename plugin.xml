@@ -40,6 +40,8 @@
         <param name="ios-package" value="CipikoPushPlugin" />
         <param name="onload" value="true" />
       </feature>
+      <!-- The plugin is Swift; cordova-ios leaves SWIFT_VERSION empty unless this is set. -->
+      <preference name="SwiftVersion" value="5" />
     </config-file>
     <source-file src="src/ios/CipikoPushPlugin.swift" />
     <podspec>
