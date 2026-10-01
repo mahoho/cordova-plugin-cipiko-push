@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
-const { parseArgs, sign, wwwDir, configVersion, slug, publicKeyOf } = require('../bin/cipiko-push.js');
+const { parseArgs, sign, wwwDir, configVersion, nativeVersion, slug, publicKeyOf } = require('../bin/cipiko-push.js');
 
 test('signatures verify against the public key the way the server and devices check them', () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -25,6 +25,14 @@ test('maps platforms to their prepared www dirs', () => {
   assert.strictEqual(wwwDir('ios'), 'platforms/ios/www');
   assert.strictEqual(wwwDir('android'), 'platforms/android/app/src/main/assets/www');
   assert.throws(() => wwwDir('windows'), /ios or android/);
+  assert.strictEqual(wwwDir('ios', 'capacitor'), 'ios/App/App/public');
+  assert.strictEqual(wwwDir('android', 'capacitor'), 'android/app/src/main/assets/public');
+});
+
+test('reads the Capacitor binary version from each native project', () => {
+  assert.strictEqual(nativeVersion('android', 'versionCode 10003\n        versionName "1.0.3"'), '1.0.3');
+  assert.strictEqual(nativeVersion('ios', 'CURRENT_PROJECT_VERSION = 4;\n\t\t\t\tMARKETING_VERSION = 1.0.3;'), '1.0.3');
+  assert.throws(() => nativeVersion('ios', ''), /pass -t/);
 });
 
 test('reads the widget version, not the xml declaration version', () => {
