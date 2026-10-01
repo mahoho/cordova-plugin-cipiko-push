@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * cipiko-push: release Cordova web bundles to a Cipiko Code Push server.
+ * cipiko-push: release Cordova and Capacitor web bundles to a Cipiko Code Push server.
  * Zero npm deps: Node crypto + fetch, system `zip` (macOS/Linux).
  */
 const fs = require('fs');
@@ -42,16 +42,37 @@ function sign(sha256Hex, privateKeyPem) {
   return crypto.sign('sha256', Buffer.from(sha256Hex, 'utf8'), privateKeyPem).toString('base64');
 }
 
-function wwwDir(platform) {
-  const dirs = { ios: 'platforms/ios/www', android: 'platforms/android/app/src/main/assets/www' };
-  if (!dirs[platform]) throw new Error(`Platform must be ios or android, got "${platform}"`);
-  return dirs[platform];
+const WWW = {
+  cordova: { ios: 'platforms/ios/www', android: 'platforms/android/app/src/main/assets/www' },
+  capacitor: { ios: 'ios/App/App/public', android: 'android/app/src/main/assets/public' },
+};
+
+function wwwDir(platform, kind = 'cordova') {
+  const dir = WWW[kind][platform];
+  if (!dir) throw new Error(`Platform must be ios or android, got "${platform}"`);
+  return dir;
 }
 
 function configVersion(configXml) {
   const m = /<widget\b[^>]*\bversion="([^"]+)"/.exec(configXml);
   if (!m) throw new Error('No version on <widget> in config.xml; pass -t');
   return m[1];
+}
+
+/** The binary version a Capacitor native project reports to the server (versionName / MARKETING_VERSION). */
+function nativeVersion(platform, text) {
+  const m = (platform === 'ios' ? /MARKETING_VERSION = "?([^";]+)"?;/ : /versionName\s+"([^"]+)"/).exec(text);
+  if (!m) throw new Error(`No ${platform === 'ios' ? 'MARKETING_VERSION' : 'versionName'} in the ${platform} project; pass -t`);
+  return m[1];
+}
+
+const NATIVE_VERSION_FILE = { ios: 'ios/App/App.xcodeproj/project.pbxproj', android: 'android/app/build.gradle' };
+
+/** Cordova (config.xml) or Capacitor (capacitor.config.json) project in the current directory. */
+function projectKind() {
+  if (fs.existsSync('config.xml')) return 'cordova';
+  if (fs.existsSync('capacitor.config.json')) return 'capacitor';
+  throw new Error('Run this in the Cordova or Capacitor project root (no config.xml or capacitor.config.json here)');
 }
 
 function loadConfig() {
@@ -140,15 +161,18 @@ async function setup(args) {
 async function release(args) {
   const [app, platform] = args._;
   if (!app || !platform) throw new Error(USAGE);
-  const www = wwwDir(platform);
-  if (!fs.existsSync('config.xml')) throw new Error('Run this in the Cordova project root (no config.xml here)');
+  const kind = projectKind();
+  const www = wwwDir(platform, kind);
   const keyPath = args['private-key'] || process.env.CIPIKO_PUSH_PRIVATE_KEY;
   if (!keyPath) throw new Error('Pass --private-key or set CIPIKO_PUSH_PRIVATE_KEY');
   const privateKey = fs.readFileSync(keyPath, 'utf8');
-  const target = args.target || configVersion(fs.readFileSync('config.xml', 'utf8'));
+  const target = args.target || (kind === 'cordova'
+    ? configVersion(fs.readFileSync('config.xml', 'utf8'))
+    : nativeVersion(platform, fs.readFileSync(NATIVE_VERSION_FILE[platform], 'utf8')));
   const deployment = args.deployment || 'Staging';
 
-  execFileSync('cordova', ['prepare', platform], { stdio: 'inherit' });
+  if (kind === 'cordova') execFileSync('cordova', ['prepare', platform], { stdio: 'inherit' });
+  else execFileSync('npx', ['--no-install', 'cap', 'copy', platform], { stdio: 'inherit' });
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cipiko-push-'));
   const zipPath = path.join(tmp, 'bundle.zip');
@@ -213,4 +237,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { parseArgs, sign, wwwDir, configVersion, slug, publicKeyOf };
+module.exports = { parseArgs, sign, wwwDir, configVersion, nativeVersion, slug, publicKeyOf };

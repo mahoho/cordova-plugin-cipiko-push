@@ -1,12 +1,13 @@
 {
   "name": "cordova-plugin-cipiko-push",
   "version": "0.2.0",
-  "description": "Self-hosted CodePush replacement: signed over-the-air web bundle updates for Cordova apps.",
+  "description": "Self-hosted CodePush replacement: signed over-the-air web bundle updates for Cordova and Capacitor apps.",
   "private": true,
   "license": "UNLICENSED",
   "bin": { "cipiko-push": "bin/cipiko-push.js" },
   "scripts": { "test": "node --test" },
   "cordova": { "id": "cordova-plugin-cipiko-push", "platforms": ["android", "ios"] },
+  "capacitor": { "ios": { "src": "ios" }, "android": { "src": "android" } },
   "keywords": ["ecosystem:cordova", "cordova-android", "cordova-ios", "code-push"],
   "engines": {
     "node": ">=18",

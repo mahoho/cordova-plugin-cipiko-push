@@ -1,6 +1,6 @@
 # cordova-plugin-cipiko-push
 
-Self-hosted replacement for Microsoft CodePush. It ships new web bundles (HTML, JS, CSS) to installed Cordova apps without a store release. Bundles are signed on your machine, stored on the Code Push server at `https://chipiko.tech/codepush`, and verified on the device before they run. A bundle that never confirms it booted is rolled back on the next launch.
+Self-hosted replacement for Microsoft CodePush. It ships new web bundles (HTML, JS, CSS) to installed Cordova and Capacitor apps without a store release. Bundles are signed on your machine, stored on the Code Push server at `https://chipiko.tech/codepush`, and verified on the device before they run. A bundle that never confirms it booted is rolled back on the next launch.
 
 Native code changes still need a store release. Target each release at the binary versions it fits.
 
@@ -85,9 +85,40 @@ The CLI ships inside this plugin, so run it from a Cordova project that has the 
 
 In CI, set `CIPIKO_PUSH_SERVER`, `CIPIKO_PUSH_TOKEN` and `CIPIKO_PUSH_PRIVATE_KEY` (the path to the private key) instead of logging in.
 
+## Capacitor
+
+Capacitor 8 apps on Swift Package Manager use the same package (it carries a Capacitor plugin next to the Cordova one). Install it where the Capacitor dependencies live (for Quasar, `src-capacitor`), then `npx cap sync`:
+
+```bash
+npm install git+ssh://git@github.com/mahoho/cordova-plugin-cipiko-push.git
+```
+
+Settings go in `capacitor.config.json`:
+
+```json
+"plugins": {
+  "CipikoPush": {
+    "serverUrl": "https://chipiko.tech/codepush",
+    "publicKey": "BASE64 PUBLIC KEY",
+    "iosDeploymentKey": "IOS DEPLOYMENT KEY",
+    "androidDeploymentKey": "ANDROID DEPLOYMENT KEY"
+  }
+}
+```
+
+The API is the same, imported rather than global, and there is no `deviceready` to wait for:
+
+```js
+import { codePush, InstallMode } from 'cordova-plugin-cipiko-push/capacitor.mjs'
+
+codePush.sync(null, { installMode: InstallMode.IMMEDIATE })
+```
+
+`cipiko-push release` works from the Capacitor project root too: it runs `cap copy` instead of `cordova prepare` and takes the default target version from the native project (`versionName`, `MARKETING_VERSION`). The bundle is served by Capacitor itself from the same origin, so storage survives updates. The iOS side unzips with Apple's Compression framework (SSZipArchive's Swift package needs iOS 15.5).
+
 ## Releasing
 
-Run from the Cordova project root (for Quasar, `src-cordova`), after building your web app:
+Run from the Cordova project root (for Quasar, `src-cordova`; for Capacitor, see above), after building your web app:
 
 ```bash
 npx --no-install cipiko-push release Poezd-iOS ios --private-key ~/.cipiko-push-keys/cipiko-push-private.pem

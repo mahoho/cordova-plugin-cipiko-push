@@ -12,6 +12,7 @@
   </engines>
 
   <!-- Same globals as cordova-plugin-code-push, so apps switch without JS changes. -->
+  <js-module src="www/core.js" name="core" />
   <js-module src="www/codePush.js" name="codePush">
     <clobbers target="codePush" />
   </js-module>
