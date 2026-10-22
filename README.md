@@ -13,7 +13,7 @@ Native code changes still need a store release. Target each release at the binar
 ## Install
 
 ```bash
-cordova plugin add git+ssh://git@github.com/mahoho/cordova-plugin-cipiko-push.git
+cordova plugin add cordova-plugin-cipiko-push
 ```
 
 Then add to `config.xml`, with the deployment key of each platform's app:
@@ -90,7 +90,7 @@ In CI, set `CIPIKO_PUSH_SERVER`, `CIPIKO_PUSH_TOKEN` and `CIPIKO_PUSH_PRIVATE_KE
 Capacitor 8 apps on Swift Package Manager use the same package (it carries a Capacitor plugin next to the Cordova one). Install it where the Capacitor dependencies live (for Quasar, `src-capacitor`), then `npx cap sync`:
 
 ```bash
-npm install git+ssh://git@github.com/mahoho/cordova-plugin-cipiko-push.git
+npm install cordova-plugin-cipiko-push
 ```
 
 Settings go in `capacitor.config.json`:
