@@ -4,8 +4,8 @@
  *
  *   import { codePush, InstallMode } from 'cordova-plugin-cipiko-push/capacitor.mjs'
  *
- * Settings live in capacitor.config.json under plugins.CipikoPush: serverUrl,
- * publicKey, iosDeploymentKey and androidDeploymentKey.
+ * Settings live in capacitor.config.json under plugins.CipikoPush: publicKey,
+ * iosDeploymentKey and androidDeploymentKey, plus serverUrl for another server.
  */
 import './www/core.js';
 

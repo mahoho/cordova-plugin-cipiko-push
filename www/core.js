@@ -78,9 +78,16 @@
     return String(info.serverUrl).replace(/\/+$/, '');
   }
 
+  // The server this plugin is built for. CipikoPushServerUrl (config.xml) or serverUrl
+  // (capacitor.config.json) points it at another one.
+  var DEFAULT_SERVER_URL = 'https://chipiko.tech/codepush';
+
   function create(native) {
     function info() {
-      return native('getInfo');
+      return native('getInfo').then(function (i) {
+        i.serverUrl = i.serverUrl || DEFAULT_SERVER_URL;
+        return i;
+      });
     }
 
     // ponytail: fire-and-forget; a lost report only skews the counters in the UI.
@@ -147,7 +154,7 @@
     function checkForUpdate(deploymentKey) {
       return info().then(function (i) {
         var key = deploymentKey || i.deploymentKey;
-        if (!i.serverUrl || !key) throw new Error('Code Push server URL or deployment key is not configured');
+        if (!key) throw new Error('Code Push deployment key is not configured');
         var current = i.state.active;
         var query = 'deployment_key=' + encodeURIComponent(key) +
           '&app_version=' + encodeURIComponent(i.appVersion) +
@@ -183,7 +190,7 @@
       // sync never need notifyApplicationReady, and a bundle that dies earlier still rolls back.
       return native('notifyApplicationReady')
         .then(info)
-        .then(function (i) { return i.serverUrl ? flushReports(i) : null; })
+        .then(flushReports)
         .then(function () { return checkForUpdate(o.deploymentKey); })
         .then(function (remote) {
           if (!remote) return SyncStatus.UP_TO_DATE;
@@ -225,7 +232,7 @@
       },
       notifyApplicationReady: function (success, error) {
         return settle(native('notifyApplicationReady').then(function () {
-          info().then(function (i) { if (i.serverUrl) flushReports(i); }).catch(function () {});
+          info().then(flushReports).catch(function () {});
         }), success, error);
       },
       restartApplication: function (success, error) {

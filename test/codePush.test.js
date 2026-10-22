@@ -20,11 +20,11 @@ function info(state) {
 }
 
 // Loads www/codePush.js against a fake native side and a fake fetch.
-function load({ state = {}, update = null, reports = [], fetchFails = false } = {}) {
+function load({ state = {}, update = null, reports = [], fetchFails = false, serverUrl = 'https://push.test/codepush/' } = {}) {
   const calls = [];
   const requests = [];
   const natives = {
-    getInfo: () => info(state),
+    getInfo: () => Object.assign(info(state), { serverUrl }),
     takeReports: () => reports,
     download: (args, ok) => { ok({ progress: true, receivedBytes: 5, totalBytes: 10 }); return args[0]; },
     install: () => null,
@@ -75,6 +75,13 @@ test('up to date: asks the server with key, version, current hash and a stable c
   assert.strictEqual(url.searchParams.get('app_version'), '1.0.0');
   assert.strictEqual(url.searchParams.get('package_hash'), 'b'.repeat(64));
   assert.ok(url.searchParams.get('client_id'));
+});
+
+test('with no server configured it asks the Code Push server the plugin is built for', async () => {
+  const { codePush, requests } = load({ serverUrl: '' });
+
+  assert.strictEqual(await codePush.sync(), SyncStatus.UP_TO_DATE);
+  assert.ok(requests[0].url.startsWith('https://chipiko.tech/codepush/v1/update-check?'), requests[0].url);
 });
 
 test('optional update: downloads with progress, installs for next restart, reports the download', async () => {

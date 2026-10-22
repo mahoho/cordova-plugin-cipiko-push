@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
-const { parseArgs, sign, wwwDir, configVersion, nativeVersion, slug, publicKeyOf } = require('../bin/cipiko-push.js');
+const { parseArgs, loginArgs, sign, wwwDir, configVersion, nativeVersion, slug, publicKeyOf } = require('../bin/cipiko-push.js');
 
 test('signatures verify against the public key the way the server and devices check them', () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -50,4 +50,11 @@ test('the public key is derived from the private key in the format the server ex
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const expected = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
   assert.strictEqual(publicKeyOf(privateKey.export({ type: 'pkcs8', format: 'pem' })), expected);
+});
+
+test('login takes the token alone, with an optional server in either position', () => {
+  assert.deepStrictEqual(loginArgs(parseArgs(['TOKEN'])), { token: 'TOKEN' });
+  assert.deepStrictEqual(loginArgs(parseArgs(['TOKEN', 'https://push.test/codepush/'])), { server: 'https://push.test/codepush', token: 'TOKEN' });
+  assert.deepStrictEqual(loginArgs(parseArgs(['https://push.test/codepush', 'TOKEN'])), { server: 'https://push.test/codepush', token: 'TOKEN' });
+  assert.throws(() => loginArgs(parseArgs([])));
 });

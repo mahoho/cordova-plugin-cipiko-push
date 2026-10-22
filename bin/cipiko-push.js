@@ -11,9 +11,11 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 const CONFIG = path.join(os.homedir(), '.cipiko-push.json');
+// The server the plugin talks to unless an app or CIPIKO_PUSH_SERVER names another.
+const DEFAULT_SERVER = 'https://chipiko.tech/codepush';
 
 const USAGE = `Usage:
-  cipiko-push login <server> <token>
+  cipiko-push login <token> [server]
   cipiko-push keygen [dir]
   cipiko-push setup <project> [--platforms ios,android] [--tags a,b] [--keys-dir path]
   cipiko-push release <app> <platform> [-d Staging] [-t <range>] [--mandatory] [--rollout N]
@@ -78,9 +80,9 @@ function projectKind() {
 function loadConfig() {
   let file = {};
   try { file = JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch (e) { /* not logged in */ }
-  const server = process.env.CIPIKO_PUSH_SERVER || file.server;
+  const server = process.env.CIPIKO_PUSH_SERVER || file.server || DEFAULT_SERVER;
   const token = process.env.CIPIKO_PUSH_TOKEN || file.token;
-  if (!server || !token) throw new Error('Not logged in. Run: cipiko-push login <server> <token>');
+  if (!token) throw new Error('Not logged in. Run: cipiko-push login <token>');
   return { server: server.replace(/\/+$/, ''), token };
 }
 
@@ -103,10 +105,16 @@ async function call(method, urlPath, body) {
   return data;
 }
 
+/** login <token> [server]; the older login <server> <token> still works. */
+function loginArgs(args) {
+  const [a, b] = args._;
+  const [token, server] = /^https?:\/\//i.test(a || '') ? [b, a] : [a, b];
+  if (!token) throw new Error(USAGE);
+  return server ? { server: server.replace(/\/+$/, ''), token } : { token };
+}
+
 function login(args) {
-  const [server, token] = args._;
-  if (!server || !token) throw new Error(USAGE);
-  fs.writeFileSync(CONFIG, JSON.stringify({ server: server.replace(/\/+$/, ''), token }, null, 2), { mode: 0o600 });
+  fs.writeFileSync(CONFIG, JSON.stringify(loginArgs(args), null, 2), { mode: 0o600 });
   console.log(`Saved to ${CONFIG}`);
 }
 
@@ -237,4 +245,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { parseArgs, sign, wwwDir, configVersion, nativeVersion, slug, publicKeyOf };
+module.exports = { parseArgs, loginArgs, sign, wwwDir, configVersion, nativeVersion, slug, publicKeyOf };

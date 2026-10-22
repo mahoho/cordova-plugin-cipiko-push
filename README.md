@@ -19,7 +19,6 @@ cordova plugin add cordova-plugin-cipiko-push
 Then add to `config.xml`, with the deployment key of each platform's app:
 
 ```xml
-<preference name="CipikoPushServerUrl" value="https://chipiko.tech/codepush" />
 <preference name="CipikoPushPublicKey" value="BASE64 PUBLIC KEY FROM KEYGEN" />
 <platform name="ios">
     <preference name="CipikoPushDeploymentKey" value="IOS DEPLOYMENT KEY" />
@@ -29,7 +28,9 @@ Then add to `config.xml`, with the deployment key of each platform's app:
 </platform>
 ```
 
-The plugin talks to the server with `fetch()`, so add the server to your Content Security Policy:
+The plugin talks to `https://chipiko.tech/codepush`. To use another Code Push server, add `<preference name="CipikoPushServerUrl" value="https://your.server/codepush" />`.
+
+It talks to the server with `fetch()`, so add the server to your Content Security Policy:
 
 ```html
 <meta http-equiv="Content-Security-Policy" content="... connect-src 'self' https://chipiko.tech;">
@@ -70,8 +71,10 @@ The CLI ships inside this plugin, so run it from a Cordova project that has the 
 1. Once per machine: in the Code Push UI, open CLI token, generate a token, and run the login command it shows:
 
    ```bash
-   npx --no-install cipiko-push login https://chipiko.tech/codepush <token>
+   npx --no-install cipiko-push login <token>
    ```
+
+   For another server, put its URL after the token.
 
 2. Once per app: create the project, its platform apps and the signing key in one step:
 
@@ -83,7 +86,7 @@ The CLI ships inside this plugin, so run it from a Cordova project that has the 
 
    The private key signs every release: keep it out of git, back it up, and give it to CI as a secret file.
 
-In CI, set `CIPIKO_PUSH_SERVER`, `CIPIKO_PUSH_TOKEN` and `CIPIKO_PUSH_PRIVATE_KEY` (the path to the private key) instead of logging in.
+In CI, set `CIPIKO_PUSH_TOKEN` and `CIPIKO_PUSH_PRIVATE_KEY` (the path to the private key) instead of logging in, and `CIPIKO_PUSH_SERVER` for another server.
 
 ## Capacitor
 
@@ -98,13 +101,14 @@ Settings go in `capacitor.config.json`:
 ```json
 "plugins": {
   "CipikoPush": {
-    "serverUrl": "https://chipiko.tech/codepush",
     "publicKey": "BASE64 PUBLIC KEY",
     "iosDeploymentKey": "IOS DEPLOYMENT KEY",
     "androidDeploymentKey": "ANDROID DEPLOYMENT KEY"
   }
 }
 ```
+
+Add `"serverUrl"` there to use another Code Push server.
 
 The API is the same, imported rather than global, and there is no `deviceready` to wait for:
 
