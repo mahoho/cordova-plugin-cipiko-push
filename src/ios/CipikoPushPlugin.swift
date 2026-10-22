@@ -401,7 +401,7 @@ class CipikoPushPlugin: CDVPlugin {
 
     private func ok(_ command: CDVInvokedUrlCommand, _ payload: [String: Any]?) {
         let result = payload != nil
-            ? CDVPluginResult(status: CDVCommandStatus_OK, messageAs: payload)
+            ? CDVPluginResult(status: CDVCommandStatus_OK, messageAs: payload!)
             : CDVPluginResult(status: CDVCommandStatus_OK)
         commandDelegate.send(result, callbackId: command.callbackId)
     }
@@ -411,9 +411,9 @@ class CipikoPushPlugin: CDVPlugin {
     }
 
     private func progress(_ command: CDVInvokedUrlCommand, _ received: Int64, _ total: Int64) {
-        let result = CDVPluginResult(status: CDVCommandStatus_OK,
+        let result: CDVPluginResult = CDVPluginResult(status: CDVCommandStatus_OK,
                                      messageAs: ["progress": true, "receivedBytes": received, "totalBytes": total])
-        result?.keepCallback = true
+        result.keepCallback = true
         commandDelegate.send(result, callbackId: command.callbackId)
     }
 }
